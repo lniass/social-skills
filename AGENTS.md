@@ -98,3 +98,19 @@ python -m ruff check .
 python -m compileall -q skills tests
 git diff --check
 ```
+
+<!-- code-org v3 start -->
+## Code organization
+
+Managed by the code-organization skill. Change the rules in the skill, then run its `scripts/sync.sh` on this repo; edits made here are overwritten.
+
+- **Extend before creating.** List the sibling files first; if one already owns the concept, add to it.
+- **Split only for a real reason:** platform split (`.native`/`.web`), runtime boundary (app, server, edge function, SQL), a separately rendered component or route, a second independent consumer, or the natural home is past ~700 lines. A kind of code ("types", "constants", "helpers", "utils") is not a reason; types live next to the code that uses them.
+- **One home per feature per layer:** a feature gets one service file and one hooks file, not one file per function.
+- **Small new files are suspect:** a non-component file under ~60 lines usually belongs in an existing one.
+- **Name files for a domain, not an operation:** a noun phrase (`playlistSync.ts`, not `syncPlaylistOrder.ts`), not just the name of its only export, with room for two more related functions. Exempt: `index` barrels, `use*` hooks, PascalCase components, `.native`/`.web` splits, tests, config.
+- **Question names that are costly to change:** for a rename, a merge, or a new file two or more features will import, score 3 or 4 names (including "keep") for the long term; folders with a fixed pattern just follow it. See the skill's "Choosing a name".
+- **Name functions for what they do:** verb first (`getPlaylist`, `syncOrder`); booleans read as yes/no (`isReady`, `hasAccess`); handlers `handleX`, callback props `onX`; a method does not repeat its class or object name (`playlist.sync()`, not `playlist.syncPlaylist()`).
+- **Don't grow oversized files:** when the natural home is past ~700 lines, put new code in a domain file beside it instead of appending.
+- **Closeout:** in the final message and the PR description, list each new or renamed file: one-line reason; names considered.
+<!-- code-org v3 end -->
