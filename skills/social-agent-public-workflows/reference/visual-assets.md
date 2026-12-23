@@ -1,6 +1,6 @@
 # Handling a user-supplied project image
 
-Linked from `SKILL.md`. Covers the occasional case of an image the user attaches or references in chat — not part of the core create → approve → schedule flow.
+Linked from `SKILL.md`. Covers the occasional case of an image the user attaches or references in chat, or asks to see from the saved project images — not part of the core create → approve → schedule flow.
 
 ## Flow: user-supplied project images
 
@@ -31,6 +31,14 @@ python3 scripts/social_agent_api.py visual-lifecycle --project-reference-id PROJ
 Use `--action archive` to remove a reusable image from future selection while preserving history. Treat this as "delete" in conversation: report it to the user as removed, and never show it again in a plain "list my reference images" answer. Archiving requires `--reason`, one of `user_requested` (the user asked to remove it), `superseded` (replaced by a better upload), `duplicate`, `quality_issue`, `no_longer_relevant`, or `other` -- pick the one that actually matches what the user said, defaulting to `user_requested` for a plain "delete this" with no further context. This reason is recorded server-side for audit/traceability only -- `visual-assets` does not return it, so never claim to know or relay why a specific past item was archived; if asked, say that reason isn't retrievable through this listing.
 
 `visual-assets` always returns every status, including already-archived images -- the API does not filter, so the skill must. When answering "list my reference images" (or similar), show only `active` and `ready_for_review` entries; skip `archived` ones entirely. Only include archived entries if the user explicitly asks for history, deleted items, or "everything" -- and label them as archived when you do.
+
+To show a saved image from `visual-assets` (a reference or a background), download it with `visual-asset-preview`. `asset-preview` and `asset-preview-link` serve only post images and always fail for these IDs:
+
+```bash
+python3 scripts/social_agent_api.py visual-asset-preview --project-reference-id PROJECT_SLUG --asset-id ASSET_ID --output /tmp/handled-image-<first-8-chars-of-asset-id>.jpg
+```
+
+Then attach it with `MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` on its own line in the final response. The attachment, unique-filename and failure rules in "Flow: retrieve and display rendered image previews" in `SKILL.md` apply unchanged, except that this image is not up for approval.
 
 Exact future-post route:
 

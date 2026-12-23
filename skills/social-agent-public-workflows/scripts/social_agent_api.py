@@ -33,7 +33,7 @@ if str(SCRIPT_DIRECTORY) not in sys.path:
 import skill_updater as _skill_updater  # noqa: E402
 
 API_VERSION = "2026-07-01"
-SKILL_VERSION = "0.6.28"
+SKILL_VERSION = "0.6.30"
 DEFAULT_API_BASE_URL = "https://social-agent-api.voicevine.ai"
 DEFAULT_TIMEOUT_SECONDS = 30.0
 MAX_TIMEOUT_SECONDS = 120.0
@@ -585,16 +585,42 @@ def _write_private_preview(output: Path, payload: bytes) -> None:
 
 
 def fetch_asset_preview(asset_id: str, output: Path, *, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> dict[str, object]:
-    """Fetch one authorized image rendition to a private local file.
+    """Fetch one authorized rendered post image to a private local file."""
+    normalized_id = _validated_asset_id(asset_id)
+    media_type, byte_size = _download_preview(f"/v1/assets/{normalized_id}/preview", output, timeout=timeout)
+    return {"asset_id": normalized_id, "mime_type": media_type, "byte_size": byte_size}
 
-    The endpoint is derived from an opaque asset ID rather than accepted as an
-    arbitrary URL, so a bearer credential cannot be redirected to another host.
+
+def fetch_visual_asset_preview(
+    project_reference_id: str,
+    asset_id: str,
+    output: Path,
+    *,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+) -> dict[str, object]:
+    """Fetch one saved reference or background image to a private local file.
+
+    These images are project-scoped and are not served by the rendered post
+    image route, which answers 404 for their IDs.
     """
     normalized_id = _validated_asset_id(asset_id)
+    project = quote(project_reference_id, safe="")
+    media_type, byte_size = _download_preview(
+        f"/v1/projects/{project}/visual-assets/{normalized_id}/preview", output, timeout=timeout
+    )
+    return {"asset_id": normalized_id, "mime_type": media_type, "byte_size": byte_size}
+
+
+def _download_preview(path: str, output: Path, *, timeout: float) -> tuple[str, int]:
+    """Save one authorized image and return its media type and byte size.
+
+    Callers derive the path from opaque IDs rather than accepting an arbitrary
+    URL, so a bearer credential cannot be redirected to another host.
+    """
     base_url = _validate_api_base_url(os.environ.get("SOCIAL_AGENT_API_BASE_URL", DEFAULT_API_BASE_URL))
     credential = load_api_key(allow_signin=base_url == DEFAULT_API_BASE_URL)
     request = Request(
-        f"{base_url}/v1/assets/{normalized_id}/preview",
+        f"{base_url}{path}",
         headers={
             "Accept": ", ".join(sorted(IMAGE_MEDIA_TYPES)),
             "Authorization": f"Bearer {credential}",
@@ -618,7 +644,7 @@ def fetch_asset_preview(asset_id: str, output: Path, *, timeout: float = DEFAULT
     except URLError as exc:
         raise SocialAgentAPIError(f"Could not reach the Social Agent API: {_redact(str(exc.reason), credential)}") from exc
     _write_private_preview(output, payload)
-    return {"asset_id": normalized_id, "mime_type": media_type, "byte_size": len(payload)}
+    return media_type, len(payload)
 
 
 def _json_object(raw_value: str) -> dict[str, Any]:
@@ -687,6 +713,13 @@ def build_parser() -> argparse.ArgumentParser:
         upload.add_argument("--display-name")
     visual_assets = subparsers.add_parser("visual-assets", help="list reusable project images")
     visual_assets.add_argument("--project-reference-id", required=True)
+    visual_asset_preview = subparsers.add_parser(
+        "visual-asset-preview",
+        help="retrieve one saved reference or background image to a private local file",
+    )
+    visual_asset_preview.add_argument("--project-reference-id", required=True)
+    visual_asset_preview.add_argument("--asset-id", required=True)
+    visual_asset_preview.add_argument("--output", type=Path, required=True)
     visual_lifecycle = subparsers.add_parser("visual-lifecycle", help="activate or archive a reviewed reusable image")
     visual_lifecycle.add_argument("--project-reference-id", required=True)
     visual_lifecycle.add_argument("--asset-id", required=True)
@@ -752,6 +785,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command in {"visual-assets", "post-media"}:
             project = quote(args.project_reference_id, safe="")
             result = request_json("GET", f"/v1/projects/{project}/{args.command}", timeout=args.timeout)
+        elif args.command == "visual-asset-preview":
+            result = fetch_visual_asset_preview(
+                args.project_reference_id, args.asset_id, args.output, timeout=args.timeout
+            )
         elif args.command == "visual-lifecycle":
             if args.action == "archive" and not args.reason:
                 raise SocialAgentAPIError("--reason is required for --action archive")
