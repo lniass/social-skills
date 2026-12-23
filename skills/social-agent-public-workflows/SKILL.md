@@ -1,7 +1,7 @@
 ---
 name: social-agent-public-workflows
 description: Write, review, approve, and schedule Facebook posts for a business through the hosted Social Agent service. Use this whenever someone asks for a social media post or caption, wants to see posts already prepared for them, wants to approve or schedule one, wants to connect their Facebook Page, or wants recurring posting set up. Post copy comes from the hosted service and is never written locally. Covers first-time setup through secure Handled verification as well as returning users who already have a project.
-version: 0.6.30
+version: 0.6.31
 author: SimpleTechX / VoiceVine
 
 license: MIT
@@ -226,7 +226,7 @@ Do not embed, reconstruct, reorder, or supplement questionnaire wording in this 
 
 ## Allowed product workflow surface
 
-For an image the user attaches or references in chat — as a reusable brand reference, background inspiration, or exact media for one post — or to show a saved reference or background image, see [reference/visual-assets.md](reference/visual-assets.md). Saved images need `visual-asset-preview`, not `asset-preview`.
+For an image the user attaches or references in chat — as a reusable brand reference, background inspiration, or exact media for one post — or to show or change a saved reference or background image, see [reference/visual-assets.md](reference/visual-assets.md). Saved images need `visual-asset-preview`, not `asset-preview`. Never answer a request to change a saved image by sending it back unchanged.
 
 After server-confirmed Handled verification, or from an already-authenticated workspace credential via Flow: first project for an authenticated credential above, use only Social Agent product operations that provide:
 

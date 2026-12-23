@@ -40,6 +40,8 @@ python3 scripts/social_agent_api.py visual-asset-preview --project-reference-id 
 
 Then attach it with `MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` on its own line in the final response. The attachment, unique-filename and failure rules in "Flow: retrieve and display rendered image previews" in `SKILL.md` apply unchanged, except that this image is not up for approval.
 
+Saved images cannot be edited yet. `modify_asset` and `regenerate_asset` change post images only. When the user asks to change a saved reference or background image, tell them that it cannot be edited here yet and that the saved image is unchanged, and offer to save an edited version that they attach. Never send the unchanged image as if it were the result, submit an image job for it, or edit the downloaded file locally.
+
 Exact future-post route:
 
 ```bash
