@@ -15,6 +15,9 @@ MCP_SETUP_PATH = ROOT / "docs" / "mcp-client-setup.md"
 INSTALLATION_REFERENCE_PATH = (
     ROOT / "skills" / "social-agent-public-workflows" / "reference" / "installation.md"
 )
+VISUAL_ASSETS_REFERENCE_PATH = (
+    ROOT / "skills" / "social-agent-public-workflows" / "reference" / "visual-assets.md"
+)
 
 
 class RepositoryContractTests(unittest.TestCase):
@@ -132,6 +135,13 @@ class RepositoryContractTests(unittest.TestCase):
         for value in required:
             with self.subTest(value=value):
                 self.assertIn(value, skill)
+
+    def test_saved_images_are_shown_with_the_project_image_command(self) -> None:
+        skill = SKILL_PATH.read_text(encoding="utf-8")
+        reference = VISUAL_ASSETS_REFERENCE_PATH.read_text(encoding="utf-8")
+        self.assertIn("Saved images need `visual-asset-preview`, not `asset-preview`.", skill)
+        self.assertIn("social_agent_api.py visual-asset-preview --project-reference-id PROJECT_SLUG", reference)
+        self.assertIn("MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg", reference)
 
     def test_direct_facebook_request_cannot_bypass_guest_questionnaire(self) -> None:
         skill = SKILL_PATH.read_text(encoding="utf-8")

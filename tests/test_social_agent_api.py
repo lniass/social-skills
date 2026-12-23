@@ -31,6 +31,19 @@ ASSET_ID = "11111111-1111-4111-8111-111111111111"
 CUSTOM_ENV = api.CUSTOM_ORIGIN_ENV
 
 
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    return len(data).to_bytes(4, "big") + chunk_type + data + zlib.crc32(chunk_type + data).to_bytes(4, "big")
+
+
+# Valid 1x1 transparent PNG.
+PNG = (
+    b"\x89PNG\r\n\x1a\n"
+    + _png_chunk(b"IHDR", b"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00")
+    + _png_chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00\x00"))
+    + _png_chunk(b"IEND", b"")
+)
+
+
 def local_environment(base_url: str) -> dict[str, str]:
     return {
         "SOCIAL_AGENT_API_KEY": TEST_KEY,
@@ -143,7 +156,7 @@ class SocialAgentAPITests(unittest.TestCase):
         self.assertEqual(request["method"], "GET")
         self.assertEqual(request["path"], "/v1/capabilities")
         self.assertEqual(request["authorization"], f"Bearer {TEST_KEY}")
-        self.assertEqual(request["user_agent"], "social-agent-public-workflows/0.6.28")
+        self.assertEqual(request["user_agent"], "social-agent-public-workflows/0.6.30")
         self.assertIsNone(request["body"])
 
     def test_create_job_cli_sends_versioned_job_packet(self) -> None:
@@ -412,29 +425,64 @@ class SocialAgentAPITests(unittest.TestCase):
     def test_asset_preview_fetches_private_image_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "review.png"
-            def chunk(chunk_type: bytes, data: bytes) -> bytes:
-                return len(data).to_bytes(4, "big") + chunk_type + data + zlib.crc32(chunk_type + data).to_bytes(4, "big")
-
-            image = (
-                b"\x89PNG\r\n\x1a\n"
-                + chunk(b"IHDR", b"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00")
-                + chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00\x00"))
-                + chunk(b"IEND", b"")
-            )
             with LocalServer() as base_url:
-                RecordingHandler.response_raw_body = image
+                RecordingHandler.response_raw_body = PNG
                 RecordingHandler.response_content_type = "image/png"
                 with patch.dict(os.environ, local_environment(base_url), clear=True):
                     result = api.fetch_asset_preview(ASSET_ID, output)
-            self.assertEqual(output.read_bytes(), image)
+            self.assertEqual(output.read_bytes(), PNG)
             self.assertEqual(result["mime_type"], "image/png")
-            self.assertEqual(result["byte_size"], len(image))
+            self.assertEqual(result["byte_size"], len(PNG))
             if os.name == "posix":
                 self.assertEqual(output.stat().st_mode & 0o777, 0o600)
         request = RecordingHandler.requests[0]
         self.assertEqual(request["path"], f"/v1/assets/{ASSET_ID}/preview")
         self.assertEqual(request["authorization"], f"Bearer {TEST_KEY}")
         self.assertEqual(request["accept"], "image/jpeg, image/png, image/webp")
+
+    def test_visual_asset_preview_cli_fetches_saved_image_from_project_route(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "reference.png"
+            with LocalServer() as base_url:
+                RecordingHandler.response_raw_body = PNG
+                RecordingHandler.response_content_type = "image/png"
+                stdout = io.StringIO()
+                with patch.dict(os.environ, local_environment(base_url), clear=True), contextlib.redirect_stdout(stdout):
+                    exit_code = api.main(
+                        [
+                            "visual-asset-preview",
+                            "--project-reference-id",
+                            "demo-project",
+                            "--asset-id",
+                            ASSET_ID,
+                            "--output",
+                            str(output),
+                        ]
+                    )
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(output.read_bytes(), PNG)
+            if os.name == "posix":
+                self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(
+            json.loads(stdout.getvalue()),
+            {"asset_id": ASSET_ID, "mime_type": "image/png", "byte_size": len(PNG)},
+        )
+        request = RecordingHandler.requests[0]
+        self.assertEqual(request["method"], "GET")
+        self.assertEqual(request["path"], f"/v1/projects/demo-project/visual-assets/{ASSET_ID}/preview")
+        self.assertEqual(request["authorization"], f"Bearer {TEST_KEY}")
+
+    def test_visual_asset_preview_rejects_missing_image_and_invalid_id(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, LocalServer() as base_url:
+            output = Path(directory) / "reference.png"
+            RecordingHandler.response_status = 404
+            with patch.dict(os.environ, local_environment(base_url), clear=True):
+                with self.assertRaisesRegex(api.SocialAgentAPIError, "Image preview is unavailable"):
+                    api.fetch_visual_asset_preview("demo-project", ASSET_ID, output)
+                with self.assertRaisesRegex(api.SocialAgentAPIError, "Asset ID must be a UUID"):
+                    api.fetch_visual_asset_preview("demo-project", "not-an-asset", output)
+            self.assertFalse(output.exists())
+        self.assertEqual(len(RecordingHandler.requests), 1)
 
     def test_asset_preview_rejects_non_image_and_backend_detail(self) -> None:
         with tempfile.TemporaryDirectory() as directory, LocalServer() as base_url:
