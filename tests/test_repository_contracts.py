@@ -143,6 +143,12 @@ class RepositoryContractTests(unittest.TestCase):
         self.assertIn("social_agent_api.py visual-asset-preview --project-reference-id PROJECT_SLUG", reference)
         self.assertIn("MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg", reference)
 
+    def test_change_request_never_returns_the_unchanged_saved_image(self) -> None:
+        skill = SKILL_PATH.read_text(encoding="utf-8")
+        reference = VISUAL_ASSETS_REFERENCE_PATH.read_text(encoding="utf-8")
+        self.assertIn("Never answer a request to change a saved image by sending it back unchanged.", skill)
+        self.assertIn("Never send the unchanged image as if it were the result", reference)
+
     def test_direct_facebook_request_cannot_bypass_guest_questionnaire(self) -> None:
         skill = SKILL_PATH.read_text(encoding="utf-8")
         self.assertIn('"connect my Facebook Page" is onboarding intent', skill)
