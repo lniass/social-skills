@@ -135,6 +135,7 @@ class SocialAgentAPITests(unittest.TestCase):
                 "approve_or_reject",
                 "regenerate_asset",
                 "modify_asset",
+                "modify_visual_asset",
                 "connect_destination",
                 "schedule_posts",
                 "check_status",
@@ -156,7 +157,7 @@ class SocialAgentAPITests(unittest.TestCase):
         self.assertEqual(request["method"], "GET")
         self.assertEqual(request["path"], "/v1/capabilities")
         self.assertEqual(request["authorization"], f"Bearer {TEST_KEY}")
-        self.assertEqual(request["user_agent"], "social-agent-public-workflows/0.6.31")
+        self.assertEqual(request["user_agent"], "social-agent-public-workflows/0.6.32")
         self.assertIsNone(request["body"])
 
     def test_create_job_cli_sends_versioned_job_packet(self) -> None:
@@ -239,6 +240,40 @@ class SocialAgentAPITests(unittest.TestCase):
         self.assertIn("next_action: Reply to the user with user_message", message)
         self.assertNotIn("job-secret-id", message)
         self.assertNotIn(TEST_KEY, message)
+
+    def test_saved_image_edit_refusals_surface_server_wording(self) -> None:
+        job_id = "33333333-3333-4333-8333-333333333333"
+        for status, code, exposes_job in (
+            (404, "VISUAL_ASSET_NOT_FOUND", False),
+            (409, "VISUAL_ASSET_NOT_EDITABLE", False),
+            (409, "VISUAL_ASSET_EDIT_IN_PROGRESS", True),
+        ):
+            with (
+                self.subTest(code=code),
+                LocalServer() as base_url,
+                patch.dict(os.environ, local_environment(base_url), clear=True),
+            ):
+                RecordingHandler.response_status = status
+                RecordingHandler.response_body = {
+                    "error": {
+                        "code": code,
+                        "message": "Refused.",
+                        "details": {
+                            "job_id": job_id,
+                            "user_message": "Server wording for the user.",
+                            "next_action": "Server step for the agent.",
+                            "other": TEST_KEY,
+                        },
+                    }
+                }
+                with self.assertRaises(api.SocialAgentAPIError) as caught:
+                    api.request_json("POST", "/v1/jobs", body={})
+
+                message = str(caught.exception)
+                self.assertIn("user_message: Server wording for the user.", message)
+                self.assertIn("next_action: Server step for the agent.", message)
+                self.assertEqual(f"job_id: {job_id}" in message, exposes_job)
+                self.assertNotIn(TEST_KEY, message)
 
     def test_create_job_cli_sends_modify_asset_edit_instruction(self) -> None:
         content_item_id = "22222222-2222-4222-8222-222222222222"

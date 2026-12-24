@@ -40,7 +40,21 @@ python3 scripts/social_agent_api.py visual-asset-preview --project-reference-id 
 
 Then attach it with `MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` on its own line in the final response. The attachment, unique-filename and failure rules in "Flow: retrieve and display rendered image previews" in `SKILL.md` apply unchanged, except that this image is not up for approval.
 
-Saved images cannot be edited yet. `modify_asset` and `regenerate_asset` change post images only. When the user asks to change a saved reference or background image, tell them that it cannot be edited here yet and that the saved image is unchanged, and offer to save an edited version that they attach. Never send the unchanged image as if it were the result, submit an image job for it, or edit the downloaded file locally.
+### Change a saved image
+
+When the user asks to change a saved reference or background image, submit `modify_visual_asset` with that image's ID from `visual-assets`. `modify_asset` and `regenerate_asset` change post images only.
+
+```bash
+python3 scripts/social_agent_api.py create-job --job-type modify_visual_asset --idempotency-key UNIQUE_KEY --project-reference-id PROJECT_SLUG --inputs-json '{"asset_id":"ASSET_ID","instruction":"USER_CHANGE_REQUEST"}'
+```
+
+- Put the user's request in `instruction` in their own words, with every change they named, not a paraphrase. One request with two changes is one job.
+- Relay the returned `user_message`, then poll the job with `job-status` until it finishes. An edit takes about a minute.
+- On success, the job's `result_json` names a new image; the saved one is unchanged. Show the new image with `visual-asset-preview`, using the ID in `result_json.visual_asset.id`, together with `user_message`. Then stop and wait for the answer.
+- Follow `next_action` for that answer: it names the exact `visual-lifecycle` steps for a yes, a no, and a further change. Never activate or archive anything before the user has seen the new image and answered.
+- A refusal to start the edit carries its own `user_message` and `next_action`; relay and follow them.
+
+Never send the unchanged image as if it were the result, and never edit the downloaded file locally.
 
 Exact future-post route:
 
