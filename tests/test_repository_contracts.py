@@ -149,6 +149,14 @@ class RepositoryContractTests(unittest.TestCase):
         self.assertIn("Never answer a request to change a saved image by sending it back unchanged.", skill)
         self.assertIn("Never send the unchanged image as if it were the result", reference)
 
+    def test_a_picture_for_a_new_post_image_is_sent_not_described(self) -> None:
+        skill = SKILL_PATH.read_text(encoding="utf-8")
+        reference = VISUAL_ASSETS_REFERENCE_PATH.read_text(encoding="utf-8")
+        self.assertIn("must be named in `reference_asset_ids` of `regenerate_asset`", skill)
+        self.assertIn("Never say an image is based on a picture unless", skill)
+        self.assertIn("### Regenerate a post image from a picture", reference)
+        self.assertIn('"reference_asset_ids":["ASSET_ID"]', reference)
+
     def test_direct_facebook_request_cannot_bypass_guest_questionnaire(self) -> None:
         skill = SKILL_PATH.read_text(encoding="utf-8")
         self.assertIn('"connect my Facebook Page" is onboarding intent', skill)
