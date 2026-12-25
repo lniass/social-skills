@@ -56,7 +56,7 @@ python3 scripts/social_agent_api.py create-job --job-type regenerate_asset --ide
 
 - Name up to three pictures. Put what the user asked for in `reason` in their own words. Do not add your own description of the picture, and do not repeat the post's old colors or scene.
 - Relay `user_message` and follow `next_action`. A refusal carries both too; never drop the picture and submit again to get past it.
-- Later versions of that image keep the picture, so a follow-up such as "try again" needs no ID. Name another picture to replace it.
+- Later versions of that image keep the picture, so a follow-up such as "try again" needs no ID. Name another picture to replace it, or send `"reference_asset_ids":[]` when the user wants the brand's usual look back.
 - The picture is used for this post only. Activate it for future posts only when the user asks for that.
 
 ### Change a saved image
