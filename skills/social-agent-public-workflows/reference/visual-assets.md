@@ -46,6 +46,10 @@ Then attach it with `MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` o
 
 When the user wants a post's image made again based on a picture, whether attached in chat or already saved, the image model must receive that picture. Words in `reason` never carry it.
 
+This includes a picture the user saved or replaced earlier in the conversation. When they then ask to remake the image of an existing post in the new style, name the picture they saved last, even though they did not attach or mention it again, and say which picture you used. A post keeps the references chosen when its caption was written, so without the ID the new image ignores the one just saved. If they name a different picture, use that one.
+
+A saved picture is not the default for every post. For a new post, the service picks the saved pictures that fit it.
+
 1. Get the picture's ID. For a saved picture, take it from `visual-assets`. For an attached one, run `upload-visual` as shown above; uploading a picture that is already saved returns the saved one. Follow the returned `next_action`.
 2. If its status is `analyzing`, poll `visual-assets` until it is `ready_for_review` or `active`. Do not ask the user to activate it: their request already covers this one image.
 3. Submit the job with the post's `content_item_id` from `list_posts`:
