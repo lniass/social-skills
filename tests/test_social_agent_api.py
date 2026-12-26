@@ -309,9 +309,24 @@ class SocialAgentAPITests(unittest.TestCase):
                 self.assertIn(
                     "user_message: That picture was removed.\n\nWhich other one do I use?", message
                 )
-                self.assertIn("next_action: Wait for the answer.", message)
+                self.assertIn("Which other one do I use?\nnext_action: Wait for the answer.", message)
                 for private in ("Internal summary", "44444444", "33333333", "internal-trace", TEST_KEY):
                     self.assertNotIn(private, message)
+
+    def test_line_breaks_and_tabs_do_not_lose_the_wording(self) -> None:
+        message = self._refusal(
+            409,
+            {
+                "code": "REFERENCE_IMAGE_NOT_USABLE",
+                "message": "Internal summary.",
+                "details": {
+                    "user_message": "That picture was removed.\r\n-\tWhich other one do I use?",
+                    "next_action": "Wait for the \x1b[31manswer.",
+                },
+            },
+        )
+        self.assertIn("user_message: That picture was removed.\n- Which other one do I use?", message)
+        self.assertNotIn("next_action", message)
 
     def test_an_error_without_wording_for_the_user_stays_filtered(self) -> None:
         for details in (

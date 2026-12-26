@@ -345,14 +345,17 @@ def _safe_server_wording(code: str, details: object) -> str | None:
     parts = []
     for label in ("user_message", "next_action"):
         value = details.get(label)
+        if not isinstance(value, str):
+            continue
         # Wording may have several lines. Every other control character is refused.
-        lines = value.split("\n") if isinstance(value, str) else []
-        if _safe_printable_string("".join(lines), maximum=MAX_SAFE_ERROR_MESSAGE_LENGTH):
+        value = value.replace("\r\n", "\n").replace("\t", " ")
+        if _safe_printable_string(value.replace("\n", ""), maximum=MAX_SAFE_ERROR_MESSAGE_LENGTH):
             parts.append(f"{label}: {value}")
     # Only this refusal tells the agent to poll the job it names.
     if code == "VISUAL_ASSET_EDIT_IN_PROGRESS" and (job_id := _safe_job_id(details.get("job_id"))):
         parts.append(f"job_id: {job_id}")
-    return " ".join(parts) or None
+    # On lines of their own, so the end of a longer message stays visible.
+    return "\n".join(parts) or None
 
 
 def _request_timeout(value: float) -> float:
