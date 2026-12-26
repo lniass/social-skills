@@ -33,7 +33,7 @@ if str(SCRIPT_DIRECTORY) not in sys.path:
 import skill_updater as _skill_updater  # noqa: E402
 
 API_VERSION = "2026-07-01"
-SKILL_VERSION = "0.6.34"
+SKILL_VERSION = "0.6.35"
 DEFAULT_API_BASE_URL = "https://social-agent-api.voicevine.ai"
 DEFAULT_TIMEOUT_SECONDS = 30.0
 MAX_TIMEOUT_SECONDS = 120.0
@@ -48,16 +48,6 @@ CREDENTIAL_PATTERN = re.compile(r"sai_[A-Za-z0-9_-]{8,64}\.[A-Za-z0-9_-]{43,256}
 SAFE_ERROR_CODE_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 SAFE_FIELD_ERROR_CODE_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 MAX_SAFE_ERROR_MESSAGE_LENGTH = 2_000
-# Refusals whose details carry the server's own wording for the user and the
-# next step for the agent.
-USER_FACING_REFUSAL_CODES = frozenset(
-    {
-        "RETRY_REQUIRES_USER_CONFIRMATION",
-        "VISUAL_ASSET_NOT_FOUND",
-        "VISUAL_ASSET_NOT_EDITABLE",
-        "VISUAL_ASSET_EDIT_IN_PROGRESS",
-    }
-)
 MAX_SAFE_FIELD_NAME_LENGTH = 67
 MAX_SAFE_FIELD_ERRORS = 100
 MAX_SAFE_EXPECTED_VALUES = 20
@@ -336,37 +326,33 @@ def _safe_server_error(payload: bytes) -> tuple[str | None, str | None, list[dic
     code = error.get("code")
     if not isinstance(code, str) or SAFE_ERROR_CODE_PATTERN.fullmatch(code) is None:
         return None, None, []
-    if code in USER_FACING_REFUSAL_CODES:
-        # The server's own wording for this refusal is the whole point: it is
-        # what the user must be told and what to do next.
-        details = error.get("details")
-        details = details if isinstance(details, dict) else {}
-        user_message = _safe_printable_string(
-            details.get("user_message"), maximum=MAX_SAFE_ERROR_MESSAGE_LENGTH
+    if code == "JOB_INPUT_CONTRACT_VIOLATION":
+        message = _safe_printable_string(
+            error.get("message"), maximum=MAX_SAFE_ERROR_MESSAGE_LENGTH
         )
-        next_action = _safe_printable_string(
-            details.get("next_action"), maximum=MAX_SAFE_ERROR_MESSAGE_LENGTH
-        )
-        # Only this refusal tells the agent to poll the job it names.
-        job_id = (
-            _safe_job_id(details.get("job_id"))
-            if code == "VISUAL_ASSET_EDIT_IN_PROGRESS"
-            else None
-        )
-        parts = [
-            f"{label}: {text}"
-            for label, text in (
-                ("user_message", user_message),
-                ("next_action", next_action),
-                ("job_id", job_id),
-            )
-            if text
-        ]
-        return code, " ".join(parts) or None, []
-    if code != "JOB_INPUT_CONTRACT_VIOLATION":
-        return code, None, []
-    message = _safe_printable_string(error.get("message"), maximum=MAX_SAFE_ERROR_MESSAGE_LENGTH)
-    return code, message, _safe_contract_field_errors(error)
+        return code, message, _safe_contract_field_errors(error)
+    return code, _safe_server_wording(code, error.get("details")), []
+
+
+def _safe_server_wording(code: str, details: object) -> str | None:
+    """What the server wrote for the user and the agent, and nothing else it returned.
+
+    Decided by the two fields themselves, not by a list of codes: a refusal missing from
+    such a list lost its explanation here, and the agent had to invent one.
+    """
+    if not isinstance(details, dict):
+        return None
+    parts = []
+    for label in ("user_message", "next_action"):
+        value = details.get(label)
+        # Wording may have several lines. Every other control character is refused.
+        lines = value.split("\n") if isinstance(value, str) else []
+        if _safe_printable_string("".join(lines), maximum=MAX_SAFE_ERROR_MESSAGE_LENGTH):
+            parts.append(f"{label}: {value}")
+    # Only this refusal tells the agent to poll the job it names.
+    if code == "VISUAL_ASSET_EDIT_IN_PROGRESS" and (job_id := _safe_job_id(details.get("job_id"))):
+        parts.append(f"job_id: {job_id}")
+    return " ".join(parts) or None
 
 
 def _request_timeout(value: float) -> float:

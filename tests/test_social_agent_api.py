@@ -157,7 +157,7 @@ class SocialAgentAPITests(unittest.TestCase):
         self.assertEqual(request["method"], "GET")
         self.assertEqual(request["path"], "/v1/capabilities")
         self.assertEqual(request["authorization"], f"Bearer {TEST_KEY}")
-        self.assertEqual(request["user_agent"], "social-agent-public-workflows/0.6.34")
+        self.assertEqual(request["user_agent"], "social-agent-public-workflows/0.6.35")
         self.assertIsNone(request["body"])
 
     def test_create_job_cli_sends_versioned_job_packet(self) -> None:
@@ -274,6 +274,57 @@ class SocialAgentAPITests(unittest.TestCase):
                 self.assertIn("next_action: Server step for the agent.", message)
                 self.assertEqual(f"job_id: {job_id}" in message, exposes_job)
                 self.assertNotIn(TEST_KEY, message)
+
+    def _refusal(self, status: int, error: dict[str, object]) -> str:
+        with LocalServer() as base_url, patch.dict(os.environ, local_environment(base_url), clear=True):
+            RecordingHandler.response_status = status
+            RecordingHandler.response_body = {"error": error}
+            with self.assertRaises(api.SocialAgentAPIError) as caught:
+                api.request_json("POST", "/v1/jobs", body={})
+        return str(caught.exception)
+
+    def test_any_refusal_the_server_explains_reaches_the_agent(self) -> None:
+        for code in (
+            "REFERENCE_IMAGE_NOT_USABLE",
+            "POST_IMAGE_NOT_CHANGEABLE",
+            "POST_ALREADY_IN_A_POSTING_SLOT",
+            "A_REFUSAL_ADDED_LATER",
+        ):
+            with self.subTest(code=code):
+                message = self._refusal(
+                    409,
+                    {
+                        "code": code,
+                        "message": "Internal summary.",
+                        "details": {
+                            "asset_id": "44444444-4444-4444-8444-444444444444",
+                            "job_id": "33333333-3333-4333-8333-333333333333",
+                            "user_message": "That picture was removed.\n\nWhich other one do I use?",
+                            "next_action": f"Wait for the answer. {TEST_KEY}",
+                            "debug": {"trace": "internal-trace"},
+                        },
+                    },
+                )
+                self.assertIn(f"({code})", message)
+                self.assertIn(
+                    "user_message: That picture was removed.\n\nWhich other one do I use?", message
+                )
+                self.assertIn("next_action: Wait for the answer.", message)
+                for private in ("Internal summary", "44444444", "33333333", "internal-trace", TEST_KEY):
+                    self.assertNotIn(private, message)
+
+    def test_an_error_without_wording_for_the_user_stays_filtered(self) -> None:
+        for details in (
+            {"debug": "internal-trace"},
+            {"user_message": {"nested": "internal-trace"}},
+            {"user_message": "internal-trace" * 500},
+            "internal-trace",
+        ):
+            with self.subTest(details=str(details)[:40]):
+                message = self._refusal(
+                    500, {"code": "INTERNAL_ERROR", "message": "internal-trace", "details": details}
+                )
+                self.assertEqual(message, "Social Agent API returned HTTP 500 (INTERNAL_ERROR)")
 
     def test_create_job_cli_sends_modify_asset_edit_instruction(self) -> None:
         content_item_id = "22222222-2222-4222-8222-222222222222"
