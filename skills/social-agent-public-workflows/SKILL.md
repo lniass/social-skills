@@ -1,7 +1,7 @@
 ---
 name: social-agent-public-workflows
 description: Write, review, approve, and schedule Facebook posts for a business through the hosted Social Agent service. Use this whenever someone asks for a social media post or caption, wants to see posts already prepared for them, wants to approve or schedule one, wants to connect their Facebook Page, or wants recurring posting set up. Post copy comes from the hosted service and is never written locally. Covers first-time setup through secure Handled verification as well as returning users who already have a project.
-version: 0.6.33
+version: 0.6.34
 author: SimpleTechX / VoiceVine
 
 license: MIT
@@ -324,21 +324,25 @@ Do not infer that a generic approval covers a batch. Present server-returned con
 
 ### 1. Copy review and copy gate
 
-- Present every caption as one separately numbered message before showing a copy gate. Include the full server-returned subject, angle, caption, novelty reason, selected reference display names, and exact text overlays when those fields are present. Include any associated first comment or link.
+- Present every caption as one separately numbered message before showing a copy gate. Show the project name with `post for review` as a bold title, the full caption under a bold `Caption` label, any first comment or link, and then the post's `image_plan.review_text` exactly as returned: the pictures it is based on, the scene, and the words on the image with their positions. Never send the reference pictures themselves. Add subject, angle, or novelty reason only when the user asks. Text-only posts have no `image_plan`. If a result for an image post lacks that field, list its reference display names and exact text overlays instead.
 - Keep each displayed number bound to that exact immutable content version. Do not approve, revise, or schedule an item that was not displayed.
 - After the final caption, state the complete displayed scope, for example `Captions shown: 1, 2, 3.`, then send one separate copy gate with only:
 
 ```text
 Reply with:
-- approve caption [number(s)]
-- edit caption [number(s)]
-- approve all captions
+- **approve [number(s)]**: caption and image plan
+- **edit caption [number(s)]:** [your change]
+- **edit image plan [number(s)]:** [text, position or picture]
+- **approve all captions**
 ```
 
+- For a single post, leave out the numbers, the scope line, and `approve all captions`, and end that same message with the gate. For a text-only post, leave out the image plan option and the words `and image plan`.
+- One approval covers a post's caption and its displayed image plan. `approve caption [number(s)]` means the same.
 - Accept `approve all captions` only when it follows that final copy gate in the current review and every listed caption was displayed. It applies only to the enumerated caption set.
 - A bare approval applies only to the last fully displayed caption. Do not expand `I approve`, `approved`, `looks good`, or `all good` to unseen captions or to the entire batch.
-- Submit one `approve_or_reject` operation per explicitly selected exact content version. A caption decision never approves an image.
+- Submit one `approve_or_reject` operation per explicitly selected exact content version. A caption decision never approves an image. The finished image is approved separately.
 - For an edit, submit `decision=revision_requested`, preserve the user's bounded feedback in `reason`, set `feedback_category` to the closest server-supported field, keep `feedback_scope=revision_only` unless the user explicitly asks for a future preference, and use only these canonical `requested_fields`: `subject`, `angle`, `caption`, `cta`, `text_overlay`, `visual_reference`, `visual_style`, `claim`, `format`, `strategy`. Use singular `text_overlay` even though returned creative JSON contains `text_overlays`. Never silently turn a one-post edit into a standing rule.
+- `edit image plan` is the same operation, with `requested_fields` naming what the user wants changed: `text_overlay` for words or positions, `visual_reference` for the picture it is based on, `visual_style` for the scene. Leave out `caption`, so it stays as it is. For another picture, name it in `reason` by its display name, or by its ID when it has none; it must be `active`, so follow the reusable route in [reference/visual-assets.md](reference/visual-assets.md) first for one that is not saved yet. Then show the new version for review again.
 
 ### 2. Image review and image gate
 
@@ -364,7 +368,7 @@ Reply with:
   - A request naming one specific thing to change while keeping everything else the same — "remove the amber tint but keep everything else the same," "change the background to blue, don't touch anything else," "fix the logo placement, leave the rest as is" — is `modify_asset`. It edits the exact current image in place, and that instruction takes precedence over any standing brand or visual rule it explicitly contradicts.
   - Carry the user's specific change request into `modify_asset`'s `instruction` field exactly as they said it, not a paraphrase or summary. The server builds its edit prompt from that exact text, and a paraphrase can silently drop the one detail the edit depends on.
 - **How to execute image regeneration when requested (e.g., `regenerate image 1` or a style change with nothing specific named to preserve):** Submit a `regenerate_asset` job with `content_item_id` set to that post's `content_item_id` (from `list_posts`) and your desired changes in `reason`. That one call covers every post state — awaiting approval or already approved — and always targets the exact same post: it never creates a new one, and the approved caption is never touched. The server queues the `create_assets` continuation job itself; you do not need to know or reason about the post's current approval state to make this call. If the post is already scheduled or published, the job fails with a clear error — tell the user a direct image swap isn't available for that post rather than retrying or falling back to another job type.
-- **When the user attaches or points to a picture for the new image** ("regenerate it using this as reference", "make it look like the one I saved"), or saved a reference earlier in the conversation and now wants the image remade in that new style, the picture must be named in `reference_asset_ids` of `regenerate_asset`. Follow "Regenerate a post image from a picture" in [reference/visual-assets.md](reference/visual-assets.md). A description of the picture in `reason` does not send it. Never say an image is based on a picture unless the job's `result_json.reference_asset_ids` lists it.
+- **When the user attaches or points to a picture for the new image** ("regenerate it using this as reference", "make it look like the one I saved"), or saved a reference earlier in the conversation and now wants the image remade in that new style, the picture must be named in `reference_asset_ids` of `regenerate_asset`. Follow "Regenerate a post image from a picture" in [reference/visual-assets.md](reference/visual-assets.md). A description of the picture in `reason` does not send it. Never say an image is based on a picture unless the job's `result_json.reference_asset_ids` lists it. The server decides where the words go on the new image and asks before any word changes: relay its question and wait.
 - **How to execute an in-place image edit when the user names a specific attribute to change and keep the rest identical:** Submit a `modify_asset` job with `content_item_id` set to that post's `content_item_id` (from `list_posts`) and the user's specific change request in `instruction`. Unlike `regenerate_asset`'s optional `reason`, `instruction` is required — there is no house-rules fallback for an edit that names nothing to change. The server resolves the post's current asset itself and attaches its actual image bytes to the generator as the edit source, so there is no asset ID to know or pass. That one call covers every post state — awaiting approval or already approved — and always targets the exact same post: it never creates a new one, and the approved caption is never touched. The server queues the `create_assets` continuation job itself; you do not need to know or reason about the post's current approval state to make this call. If the post is already scheduled or published, the job fails with a clear error — tell the user a direct image edit isn't available for that post rather than retrying or falling back to another job type.
 - **Never call `create_assets` directly.** Standing alone, asset creation is an internal server-only continuation job and does not have a public contract.
 - **Never fall back to `create_posts` to regenerate or edit an image.** `create_posts` creates a new post; it is never the right tool for changing the image on an existing one, regardless of that post's approval state.
