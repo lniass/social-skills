@@ -6,6 +6,8 @@ Linked from `SKILL.md`. Covers the occasional case of an image the user attaches
 
 Treat an image attached in chat as private input. Never turn its filesystem path into a hosted URL, copy it into a project workspace, or use Shared-Hermes as storage. Use only the attachment path supplied by the agent runtime and the bundled helper.
 
+When the user attaches a picture while asking for a new image of an existing post, the intent is clear: go to "Regenerate a post image from a picture" below.
+
 If intent is absent, present exactly three numbered choices in one message:
 
 1. Reusable visual library reference (recommends setting as a reference)
@@ -39,6 +41,27 @@ python3 scripts/social_agent_api.py visual-asset-preview --project-reference-id 
 ```
 
 Then attach it with `MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` on its own line in the final response. The attachment, unique-filename and failure rules in "Flow: retrieve and display rendered image previews" in `SKILL.md` apply unchanged, except that this image is not up for approval.
+
+### Regenerate a post image from a picture
+
+When the user wants a post's image made again based on a picture, whether attached in chat or already saved, the image model must receive that picture. Words in `reason` never carry it.
+
+This includes a picture the user saved or replaced earlier in the conversation. When they then ask to remake the image of an existing post in the new style, name the picture they saved last, even though they did not attach or mention it again, and say which picture you used. A post keeps the references chosen when its caption was written, so without the ID the new image ignores the one just saved. If they name a different picture, use that one.
+
+A saved picture is not the default for every post. For a new post, the service picks the saved pictures that fit it.
+
+1. Get the picture's ID. For a saved picture, take it from `visual-assets`. For an attached one, run `upload-visual` as shown above; uploading a picture that is already saved returns the saved one. Follow the returned `next_action`.
+2. If its status is `analyzing`, poll `visual-assets` until it is `ready_for_review` or `active`. Do not ask the user to activate it: their request already covers this one image.
+3. Submit the job with the post's `content_item_id` from `list_posts`:
+
+```bash
+python3 scripts/social_agent_api.py create-job --job-type regenerate_asset --idempotency-key UNIQUE_KEY --project-reference-id PROJECT_SLUG --inputs-json '{"content_item_id":"CONTENT_ITEM_ID","reason":"USER_REQUEST","reference_asset_ids":["ASSET_ID"]}'
+```
+
+- Name up to three pictures. Put what the user asked for in `reason` in their own words. Do not add your own description of the picture, and do not repeat the post's old colors or scene.
+- Relay `user_message` and follow `next_action`. A refusal carries both too; never drop the picture and submit again to get past it.
+- Later versions of that image keep the picture, so a follow-up such as "try again" needs no ID. Name another picture to replace it, or send `"reference_asset_ids":[]` when the user wants the brand's usual look back.
+- The picture is used for this post only. Activate it for future posts only when the user asks for that.
 
 ### Change a saved image
 
