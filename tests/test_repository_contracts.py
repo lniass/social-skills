@@ -111,8 +111,12 @@ class RepositoryContractTests(unittest.TestCase):
         skill = SKILL_PATH.read_text(encoding="utf-8")
         required = (
             "Present every caption as one separately numbered message before showing a copy gate.",
-            "approve caption [number(s)]",
-            "edit caption [number(s)]",
+            "**approve [number(s)]**: caption and image plan",
+            "`approve caption [number(s)]` means the same",
+            "**edit caption [number(s)]:**",
+            "**edit image plan [number(s)]:**",
+            "the post's `image_plan.review_text` exactly as returned",
+            "Never send the reference pictures themselves.",
             "approve all captions",
             "A bare approval applies only to the last fully displayed caption.",
             "Present every required rendered image as one separately numbered preview before showing an image gate.",

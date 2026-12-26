@@ -60,7 +60,10 @@ python3 scripts/social_agent_api.py create-job --job-type regenerate_asset --ide
 
 - Name up to three pictures. Put what the user asked for in `reason` in their own words. Do not add your own description of the picture, and do not repeat the post's old colors or scene.
 - Relay `user_message` and follow `next_action`. A refusal carries both too; never drop the picture and submit again to get past it.
-- Later versions of that image keep the picture, so a follow-up such as "try again" needs no ID. Name another picture to replace it, or send `"reference_asset_ids":[]` when the user wants the brand's usual look back.
+- When the result's `continuation_job` is a `propose_image_text` job, no image was started: the picture has room for words this post does not have. Poll that job, show the `user_message` from its result exactly as returned, and stop until the user answers. Then follow its `next_action`: submit `regenerate_asset` with the returned `regenerate_inputs` plus `image_text`, the full list of words the user agreed to, each with its `role` and `text`.
+- Send `image_text` only with words the user agreed to or dictated, never your own. Never send positions, because the server places the words. Leave it out to keep the current words.
+- When the finished image job returns a `user_message`, show it together with the new image.
+- Later versions of that image keep the picture and the agreed words, so a follow-up such as "try again" needs no ID. Name another picture to replace it, or send `"reference_asset_ids":[]` when the user wants the brand's usual look back.
 - The picture is used for this post only. Activate it for future posts only when the user asks for that.
 
 ### Change a saved image
