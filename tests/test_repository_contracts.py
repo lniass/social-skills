@@ -110,18 +110,20 @@ class RepositoryContractTests(unittest.TestCase):
     def test_approval_presentation_requires_visible_copy_assets_and_separate_schedule_consent(self) -> None:
         skill = SKILL_PATH.read_text(encoding="utf-8")
         required = (
-            "Present every caption as one separately numbered message before showing a copy gate.",
-            "**approve [number(s)]**: caption and image plan",
+            "Present every caption in full before showing the copy gate.",
+            "Keep each displayed number bound to that exact immutable content version.",
+            "One approval covers a post's caption and its displayed image plan.",
             "`approve caption [number(s)]` means the same",
-            "**edit caption [number(s)]:**",
-            "**edit image plan [number(s)]:**",
+            "`Edit caption…` and `Edit image plan…`",
             "the post's `image_plan.review_text` exactly as returned",
+            "append the exact `image_plan.review_choices` table last",
             "Never send the reference pictures themselves.",
             "approve all captions",
             "A bare approval applies only to the last fully displayed caption.",
-            "Present every required rendered image as one separately numbered preview before showing an image gate.",
-            "approve image(s) [number(s)]",
-            "regenerate image(s) [number(s)]",
+            "Show every required rendered preview before the image gate.",
+            "Do not approve an image whose actual rendered preview was not shown.",
+            "one `approve_or_reject` operation per explicitly selected exact asset version",
+            "A bare approval during image review applies only to the last fully displayed image.",
             "approve all images",
             "A caption decision never approves an image.",
             "Flow: retrieve and display rendered image previews",
@@ -139,6 +141,25 @@ class RepositoryContractTests(unittest.TestCase):
         for value in required:
             with self.subTest(value=value):
                 self.assertIn(value, skill)
+
+    def test_choices_share_one_tappable_table_and_accept_typed_answers(self) -> None:
+        skill = SKILL_PATH.read_text(encoding="utf-8")
+        self.assertEqual(skill.count("| # | Option |"), 1)
+        self.assertIn(
+            "| # | Option |\n|---|---|\n| 1️⃣ | Approve this image |\n"
+            "| 2️⃣ | Make a new version |\n| 3️⃣ | Change this image… |\n\n",
+            skill,
+        )
+        self.assertNotIn("Reply with:", skill)
+        self.assertIn("Use Presenting choices at every gate", skill)
+        self.assertIn("Never recommend an approval", skill)
+        self.assertIn("A bare number selects a row of the current table", skill)
+        self.assertIn("Never treat it as approval or an edit instruction", skill)
+        self.assertIn("Relay server questions and complete tables unchanged", skill)
+        self.assertIn("If nothing matches, show the allowed choices again", skill)
+        self.assertIn("For one item omit numbering, scope lines and all batch actions", skill)
+        self.assertIn("Approve some images…", skill)
+        self.assertLessEqual(len(skill.splitlines()), 500)
 
     def test_saved_images_are_shown_with_the_project_image_command(self) -> None:
         skill = SKILL_PATH.read_text(encoding="utf-8")
