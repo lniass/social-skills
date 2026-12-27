@@ -1,7 +1,7 @@
 ---
 name: social-agent-public-workflows
 description: Write, review, approve, and schedule Facebook posts for a business through the hosted Social Agent service. Use this whenever someone asks for a social media post or caption, wants to see posts already prepared for them, wants to approve or schedule one, wants to connect their Facebook Page, or wants recurring posting set up. Post copy comes from the hosted service and is never written locally. Covers first-time setup through secure Handled verification as well as returning users who already have a project.
-version: 0.6.35
+version: 0.6.36
 author: SimpleTechX / VoiceVine
 
 license: MIT
@@ -46,6 +46,22 @@ Work through internal steps silently. Submitting a job, polling for its completi
 Send exactly one assistant-visible message per user turn, once processing reaches the next thing the user actually needs: a gate, a required question, or a terminal result. Do not send a stream of progress updates for one user action. A user who says `approve` and is waiting for their image should see one message containing that image and the image gate — not a message recording that the approval was received, then a separate message about checking generation status, then the image.
 
 Never quote a URL, filesystem path, command output, job name, job status field, content version id, content item id, content hash, asset id, storage detail, prompt, provider, model, image dimensions, byte size, or checksum to the user. These are internal handles for this skill's own bookkeeping, not information the user asked for. This applies everywhere in this skill, not only during image review — see Flow: retrieve and display rendered image previews for the strictest instance of it.
+
+### Presenting choices
+
+Ask only when a decision is needed. One question per message, across all flows including setup, connections, reviews and scheduling. Never repeat an answered question. If a side question or invalid reply closed the buttons, answer it and offer only the still-open choice again.
+Every set of choices must end the message in this Markdown table format, outside code fences, after all text and attachments. Never use bullets or a command list for choices.
+
+| # | Option |
+|---|---|
+| 1️⃣ | Approve this image |
+| 2️⃣ | Make a new version |
+| 3️⃣ | Change this image… |
+
+- Use 2–4 short answers that make sense as messages. A tap sends the label. End a label with `…` when the user must add words or item numbers. Handled starts their reply and adds its own “Something else…”. Never add that row yourself. For open questions without choices, just ask for the missing information.
+- Mark at most one choice `(recommended)` and explain why briefly above the table. Never recommend an approval. Keep internal terms like `review-only` out of chat.
+- Accept typed answers too. A bare number selects a row of the current table, not a post. If the target is ambiguous, clarify before acting. A bare unfinished label from an older app or its row number needs a follow-up for the missing details. Never treat it as approval or an edit instruction. For a completed edit, pass the words after the label exactly as typed.
+- Relay server questions and complete tables unchanged, once. For structured questionnaire options, use the table with every returned label in order and preserve the count. Show only server recommendations, never on approvals. Map a clear answer to the listed `option_id`. If nothing matches, show the allowed choices again. Never invent an ID.
 
 ## Mandatory ordering and connection boundary
 
@@ -191,7 +207,7 @@ agent loads this skill
 → Social Connect is offered only when the user wants to schedule
 ```
 
-Read supported platforms from hosted capabilities. Ask one server-returned question at a time. Render server-returned options and recommendation flags without changing their order or count. Nothing publishes without explicit approval.
+Read supported platforms from hosted capabilities. Ask one server-returned question at a time. Render server-returned options and recommendation flags using Presenting choices. Nothing publishes without explicit approval.
 
 ## Expected guest questionnaire loop
 
@@ -305,7 +321,7 @@ Use this flow after captions have been displayed and before any image approval. 
 
 1. Read the `list_posts` contract before first use, then submit an allowlisted `list_posts` job for the confirmed project reference and read its completed job status.
 2. Use only a returned asset with `rendered_media` set to `true`, the caption-associated immutable asset ID, and a non-empty preview reference. Never derive a storage path or make an arbitrary authenticated request.
-3. Retrieve the exact immutable rendered image with the bundled helper. In **Handled**, an image request means the user must receive an actual visible image attachment. Never say or imply that images cannot be directly displayed, that the chat is text-only, that the agent is headless, or that the user must open a link. Download the authorized rendition to a filename unique to that asset ID, `/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` (e.g. `/tmp/handled-image-5cce8217.jpg`), then put `MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` on its own line in the final assistant response. Never reuse a fixed or previously-used filename for a different asset ID — a stale local file at a reused path can be what gets displayed instead of the image just downloaded. This exact marker is Handled's native image-attachment format and is removed from visible text before Handled renders the embedded image card. The visible response may contain only a short review caption — see Communication style; the filename is an internal handle only, never shown in the visible response text.
+3. Retrieve the exact immutable rendered image with the bundled helper. In **Handled**, an image request means the user must receive an actual visible image attachment. Never say or imply that images cannot be directly displayed, that the chat is text-only, that the agent is headless, or that the user must open a link. Download the authorized rendition to a filename unique to that asset ID, `/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` (e.g. `/tmp/handled-image-5cce8217.jpg`), then put `MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` on its own line in the final assistant response. Never reuse a fixed or previously-used filename for a different asset ID — a stale local file at a reused path can be what gets displayed instead of the image just downloaded. This exact marker is Handled's native image-attachment format and is removed from visible text before Handled renders the embedded image card. Keep the filename out of the visible text.
 
 ```bash
 python3 scripts/social_agent_api.py asset-preview \
@@ -313,30 +329,19 @@ python3 scripts/social_agent_api.py asset-preview \
   --output /tmp/handled-image-<first-8-chars-of-asset-id>.jpg
 ```
 
-Then the assistant response contains only a short review caption plus `MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg`.
-4. Pair each attached image with the same numbered caption and state that it is review-only. The native attachment provides the full-size viewer. Do not paste a protected API path as a user link.
+4. Give a short description identifying the post, then the `MEDIA:` line. Pair each image with its caption number only in a batch. For review, end that same message with the image gate below. The native attachment provides the full-size viewer. Do not paste a protected API path as a user link.
 5. If capability minting, attachment, or display fails, including when the current client has no native image-attachment capability, respond with exactly `The actual preview is unavailable.` and stop the image approval flow. Do not substitute a prompt, placeholder, model output, expired URL, regenerated image, encoded bytes, local filename, output path, asset ID, or explanatory detail.
 6. On an explicit request to refresh an image, mint a new capability using the same returned asset ID and attach it immediately. Refresh is retrieval only. It never approves, regenerates, schedules, publishes, or changes status.
 
 ## Flow: approval
 
-Do not infer that a generic approval covers a batch. Present server-returned content and approval choices as data. Do not invent options or weaken the approval gate.
+Use Presenting choices at every gate. Show the content first, then one table. For one item omit numbering, scope lines and all batch actions. For several, number the items in one message and list the displayed numbers above the table. Name the number in a single-item action or the count in a whole-batch action. A generic approval never covers a batch.
 
 ### 1. Copy review and copy gate
 
-- Present every caption as one separately numbered message before showing a copy gate. Show the project name with `post for review` as a bold title, the full caption under a bold `Caption` label, any first comment or link, and then the post's `image_plan.review_text` exactly as returned: the pictures it is based on, the scene, and the words on the image with their positions. Never send the reference pictures themselves. Add subject, angle, or novelty reason only when the user asks. Text-only posts have no `image_plan`. If a result for an image post lacks that field, list its reference display names and exact text overlays instead.
+- Present every caption in full before showing the copy gate. Show the project name with `post for review` as a bold title, the full caption under a bold `Caption` label, any first comment or link, and then the post's `image_plan.review_text` exactly as returned: the pictures it is based on, the scene, and the words on the image with their positions. Never send the reference pictures themselves. Add subject, angle, or novelty reason only when the user asks. Text-only posts have no `image_plan`. If a result for an image post lacks that field, list its reference display names and exact text overlays instead.
 - Keep each displayed number bound to that exact immutable content version. Do not approve, revise, or schedule an item that was not displayed.
-- After the final caption, state the complete displayed scope, for example `Captions shown: 1, 2, 3.`, then send one separate copy gate with only:
-
-```text
-Reply with:
-- **approve [number(s)]**: caption and image plan
-- **edit caption [number(s)]:** [your change]
-- **edit image plan [number(s)]:** [text, position or picture]
-- **approve all captions**
-```
-
-- For a single post, leave out the numbers, the scope line, and `approve all captions`, and end that same message with the gate. For a text-only post, leave out the image plan option and the words `and image plan`.
+- For one caption with a plan, append the exact `image_plan.review_choices` table last. If absent, use the same table format for approval of the caption and its image plan together, plus separate `Edit caption…` and `Edit image plan…` choices. For text-only posts omit all mention of an image plan. For a batch, offer approval of all displayed captions with their plans or `Approve some captions…`. Edits and partial approvals need the target numbers.
 - One approval covers a post's caption and its displayed image plan. `approve caption [number(s)]` means the same.
 - Accept `approve all captions` only when it follows that final copy gate in the current review and every listed caption was displayed. It applies only to the enumerated caption set.
 - A bare approval applies only to the last fully displayed caption. Do not expand `I approve`, `approved`, `looks good`, or `all good` to unseen captions or to the entire batch.
@@ -347,18 +352,8 @@ Reply with:
 ### 2. Image review and image gate
 
 - Generate or retrieve assets only for captions that are approved when the hosted workflow requires that ordering.
-- Present every required rendered image as one separately numbered preview before showing an image gate. The actual rendered image or a trusted server-returned image preview must be visible. A prompt, asset idea, filename, path, hash, or generated-success message is not an image preview.
-- Use the same item number as the associated caption and state that mapping. Do not approve an image whose actual rendered preview was not shown.
-- After the final image preview, state the complete displayed scope, for example `Images shown: 1, 2, 3.`, then send one separate image gate with only:
-
-```text
-Reply with:
-- approve image(s) [number(s)]
-- regenerate image(s) [number(s)]
-- edit image(s) [number(s)]: [the one thing to change]
-- approve all images
-```
-
+- Show every required rendered preview before the image gate. Do not approve an image whose actual rendered preview was not shown. A prompt, asset idea, filename, path, hash, or generated-success message is not an image preview.
+- For one image use the table in Presenting choices. For a batch offer, for example, `Approve all 3 images`, `Approve some images…`, `Remake images…`, `Change images…`. Require the numbers for a subset and the user's actual words for a specific change.
 - Accept `approve all images` only when it follows that final image gate in the current review and every listed rendered image was displayed. It applies only to the enumerated image set.
 - `edit image(s) [number(s)]: [...]` routes to `modify_asset`, not `regenerate_asset` — see "Choosing between `regenerate_asset` and `modify_asset`" below. Route free-text replies that name a specific change the same way even when they don't use this exact phrasing.
 - A bare approval during image review applies only to the last fully displayed image. Do not expand it to unseen images.
@@ -378,11 +373,11 @@ Reply with:
 
 - Do not schedule after copy or image approval alone. Require a separate explicit scheduling confirmation after copy and image decisions.
 - Before that confirmation, show the exact approved post numbers, destination display name, timezone-aware date and time for each item, and whether each item is text-only or has its approved image.
-- Submit scheduling only for the exact displayed, approved set after that separate confirmation. `intent_recorded` is not external scheduling or publication success.
+- Offer to schedule the displayed set, change the time, or leave it unscheduled. Submit scheduling only for the exact displayed, approved set after that separate confirmation. `intent_recorded` is not external scheduling or publication success.
 
 ## Failure handling
 
-**When a job you submitted fails, stop and let the server's words reach the user.** A job whose `status` is `failed` or `dead_letter` ends your work on that request for this turn. Do not resubmit it, do not submit a different job to work around it, and do not keep investigating. Make its `error_json.user_message` your reply. You may translate it into the conversation's language or join it to the rest of your reply, but keep its meaning, add no technical detail, and never replace it with your own guess at the cause. Then follow `error_json.next_action`. When `retryable` is `true`, that message already offers another attempt, so add no question of your own. Once the user has been told about the failure, a later message in which they ask for the same thing again, in any words ("yes", "regenerate the image"), is their yes: try again at once the way `next_action` describes, normally with the same request, a new `--idempotency-key` and `--confirm-user-retry`, without asking again and without mentioning the earlier failure. Never add that flag in the turn the job failed. Without it the server refuses an identical resubmission shortly after a failure, answering `RETRY_REQUIRES_USER_CONFIRMATION`. Changing the request itself (different inputs) is a new request and needs no flag. Every refusal that carries a `user_message` and a `next_action` is handled the same way: relay the one, follow the other. A job whose `error_json.code` is `retrying` has not failed. Keep polling it silently and say nothing about a problem. Never tell the user a post or image is ready, done, or on its way until its job has actually `succeeded`.
+**When a job you submitted fails, stop and let the server's words reach the user.** A job whose `status` is `failed` or `dead_letter` ends your work on that request for this turn. Do not resubmit it, do not submit a different job to work around it, and do not keep investigating. Make its `error_json.user_message` your reply. If it includes choices, send the entire message unchanged with the table last. Otherwise you may translate it into the conversation's language. Add no technical detail or guess at the cause. Then follow `error_json.next_action`. When `retryable` is `true`, that message already offers another attempt, so add no question of your own. Once the user has been told about the failure, a later message in which they ask for the same thing again, in any words ("yes", "regenerate the image"), is their yes: try again at once the way `next_action` describes, normally with the same request, a new `--idempotency-key` and `--confirm-user-retry`, without asking again and without mentioning the earlier failure. Never add that flag in the turn the job failed. Without it the server refuses an identical resubmission shortly after a failure, answering `RETRY_REQUIRES_USER_CONFIRMATION`. Changing the request itself (different inputs) is a new request and needs no flag. Every refusal that carries a `user_message` and a `next_action` is handled the same way: relay the one, follow the other. A job whose `error_json.code` is `retrying` has not failed. Keep polling it silently and say nothing about a problem. Never tell the user a post or image is ready, done, or on its way until its job has actually `succeeded`.
 
 If the pre-onboarding `social_agent_api.py projects` check from Presenting connected projects fails for a credentialed or signed-in identity, stop and tell the user the connected-projects check failed rather than starting or offering onboarding. If the guest helper or server-owned questionnaire is unavailable, stop and preserve private state. If secure Handled verification is unavailable, denied, expired, or incomplete, stop without deleting guest state. If post generation reports `failed`, preserve the complete guest and verification state; never recover by running `forget`, clearing state, starting a new questionnaire, or creating a fresh verification session. Use only `retry-post --confirm-user-retry`, and only after an explicit user retry request. If entitlement, claim, configured-project proof, or usage authorization is missing, stop at that boundary. Never infer success from user text.
 
