@@ -8,11 +8,7 @@ Treat an image attached in chat as private input. Never turn its filesystem path
 
 When the user attaches a picture while asking for a new image of an existing post, the intent is clear: go to "Regenerate a post image from a picture" below.
 
-If intent is absent, present exactly three numbered choices in one message:
-
-1. Reusable visual library reference (recommends setting as a reference)
-2. Exact future-post media (to bind to one specific post)
-3. Background inspiration (for overall mood, theme, or backdrop guidance)
+If intent is absent, follow Presenting choices in `SKILL.md` with three routes: save as a style reference, use the picture unchanged for one post, or use it as background inspiration.
 
 For natural-language intent, state the understood route and proceed without exposing internal table names. Exact future-post media must never enter the reusable visual library.
 
@@ -60,7 +56,7 @@ python3 scripts/social_agent_api.py create-job --job-type regenerate_asset --ide
 
 - Name up to three pictures. Put what the user asked for in `reason` in their own words. Do not add your own description of the picture, and do not repeat the post's old colors or scene.
 - Relay `user_message` and follow `next_action`. A refusal carries both too; never drop the picture and submit again to get past it.
-- When the result's `continuation_job` is a `propose_image_text` job, no image was started: the picture has room for words this post does not have. Say nothing yet and poll that job. The `user_message` from its result is your whole reply, exactly as returned and with its options table last: it is the only thing the user is asked about this image. When several posts have such a question, combine them as `next_action` says. Your turn ends with it. Leaving the new words out is a choice as well, so submit nothing until the user has answered in a later message. Then follow its `next_action` without asking again, unless they picked a choice that ends in `…` and gave no words for it: submit `regenerate_asset` with the returned `regenerate_inputs` plus `image_text`, the full list of words the user agreed to, each with its `role` and `text`.
+- When the result's `continuation_job` is a `propose_image_text` job, no image was started: the picture has room for words this post does not have. Say nothing yet and poll that job. The `user_message` from its result is your whole reply, exactly as returned and with its options table last: it is the only thing the user is asked about this image. For several posts, identify the post above its question and handle one at a time. Each answer applies only to that post. Your turn ends with it. Leaving the new words out is a choice as well, so submit nothing until the user has answered in a later message. Then follow its `next_action` without asking again, unless they picked a choice that ends in `…` and gave no words for it: submit `regenerate_asset` with the returned `regenerate_inputs` plus `image_text`, the full list of words the user agreed to, each with its `role` and `text`.
 - Send `image_text` only with words the user agreed to or dictated, never your own. Never send positions, because the server places the words. Leave it out to keep the current words.
 - When the finished image job returns a `user_message`, show it together with the new image.
 - Later versions of that image keep the picture and the agreed words, so a follow-up such as "try again" needs no ID. Name another picture to replace it, or send `"reference_asset_ids":[]` when the user wants the brand's usual look back.
