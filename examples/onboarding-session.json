@@ -39,7 +39,9 @@
     "idempotency_key": "answer-api-provided-project-reference-001",
     "inputs": {
       "step_key": "copy the API-returned step key",
-      "answer": "user answer to the API-returned question"
+      "answer": {
+        "api-returned-answer-field": "user answer to the API-returned question"
+      }
     }
   },
   "rule": "Do not place questionnaire wording or fallback questions in this repository. Display and answer only the database-backed question returned by the API."

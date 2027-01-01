@@ -121,6 +121,32 @@ class SchedulingWorkflowTests(unittest.TestCase):
         self.assertFalse(result["published"])
         self.assertNotIn("postiz", str(result).lower())
 
+    def test_schedule_one_sends_now_and_reports_the_time_the_server_chose(self) -> None:
+        response = _response("2026-07-30T12:02:00+00:00")
+        result_json = response["job"]["result_json"]  # type: ignore[index]
+        # What the hosted service stores for a new booking.
+        result_json["publications"][0]["state"] = "accepted"
+        result_json["user_message"] = "That post goes out in about two minutes."
+        result_json["next_action"] = "Tell the user user_message."
+        with patch.object(
+            scheduling.api, "request_json", return_value=response
+        ) as request:
+            result = scheduling._schedule_one(
+                project_reference_id="project-one",
+                content_version_id=VERSION_ID,
+                content_hash=CONTENT_HASH,
+                destination_id=DESTINATION_ID,
+                publish_at="now",
+                idempotency_key="schedule-one-001",
+                user_confirmed=True,
+                timeout=30,
+            )
+        (sent,) = request.call_args.kwargs["body"]["inputs"]["posts"]
+        self.assertEqual(sent["planned_publish_at"], "now")
+        self.assertEqual(result["planned_publish_at"], "2026-07-30T12:02:00+00:00")
+        self.assertEqual(result["user_message"], result_json["user_message"])
+        self.assertEqual(result["next_action"], "Tell the user user_message.")
+
     def test_schedule_one_rejects_naive_time_and_mismatched_response(self) -> None:
         with patch.object(scheduling.api, "request_json") as request:
             with self.assertRaisesRegex(
