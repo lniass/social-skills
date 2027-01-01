@@ -252,7 +252,7 @@ After server-confirmed Handled verification, or from an already-authenticated wo
 - job-status reads
 - server-owned verification status and claim confirmation
 
-The server owns the list of job types. `capabilities` names them in `job_contracts.job_types`, and each contract says what its job does and how to call it. Use only those. When the user asks for something this skill does not describe, read that list and the contract that fits before you say it is not possible, then follow the `user_message` and `next_action` that come back.
+The server owns the list of job types. `capabilities` names them in `job_contracts.job_types`, and each contract says what its job does and how to call it. Use only those and the ones this skill names. When the user asks for something this skill does not describe, read that list and the contract that fits before you say it is not possible, then follow the `user_message` and `next_action` that come back.
 
 Never invoke credential issuance, user impersonation, raw SQL, arbitrary requests, secret access, operator bootstrap, workspace administration, or unrestricted execution. Never paste a guest resume token or verification polling credential into a tool argument, URL, prompt, log, or conversation.
 
