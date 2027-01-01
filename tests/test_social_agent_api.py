@@ -114,33 +114,38 @@ class SocialAgentAPITests(unittest.TestCase):
     def test_default_api_base_url_uses_current_production_hostname(self) -> None:
         self.assertEqual(api.DEFAULT_API_BASE_URL, "https://social-agent-api.voicevine.ai")
 
-    def test_job_allowlist_matches_hosted_api_contract(self) -> None:
-        self.assertEqual(
-            set(api.JOB_TYPES),
-            {
-                "setup_project",
-                "update_project_context",
-                "get_next_question",
-                "answer_question",
-                "get_next_update_question",
-                "answer_update_question",
-                "configure_recurrence",
-                "get_recurrence",
-                "create_posts",
-                "create_assets",
-                "list_posts",
-                "list_schedule",
-                "list_notifications",
-                "get_notification_review",
-                "approve_or_reject",
-                "regenerate_asset",
-                "modify_asset",
-                "modify_visual_asset",
-                "connect_destination",
-                "schedule_posts",
-                "check_status",
-            },
-        )
+    def test_a_job_type_the_helper_has_never_heard_of_reaches_the_server(self) -> None:
+        arguments = [
+            "create-job",
+            "--job-type",
+            "invented_next_year",
+            "--idempotency-key",
+            "future-job-001",
+        ]
+        wording = "Choose one of these job types: list_posts."
+        for status, body, exit_code in (
+            (200, {"ok": True}, 0),
+            (
+                422,
+                {"error": {"code": "UNKNOWN_JOB_TYPE", "details": {"next_action": wording}}},
+                1,
+            ),
+        ):
+            with (
+                self.subTest(status=status),
+                LocalServer() as base_url,
+                patch.dict(os.environ, local_environment(base_url), clear=True),
+                patch.object(api._skill_updater, "maybe_update_and_reexec"),
+                patch.object(api._skill_updater, "maybe_check_after_api_failure"),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
+            ):
+                RecordingHandler.response_status = status
+                RecordingHandler.response_body = body
+                self.assertEqual(api.main(arguments), exit_code)
+                self.assertEqual(len(RecordingHandler.requests), 1)
+                if status == 422:
+                    self.assertIn(wording, stderr.getvalue())
 
     def test_capabilities_uses_workspace_bearer_credential(self) -> None:
         with (
@@ -157,7 +162,7 @@ class SocialAgentAPITests(unittest.TestCase):
         self.assertEqual(request["method"], "GET")
         self.assertEqual(request["path"], "/v1/capabilities")
         self.assertEqual(request["authorization"], f"Bearer {TEST_KEY}")
-        self.assertEqual(request["user_agent"], "social-agent-public-workflows/0.6.36")
+        self.assertEqual(request["user_agent"], "social-agent-public-workflows/0.6.37")
         self.assertIsNone(request["body"])
 
     def test_create_job_cli_sends_versioned_job_packet(self) -> None:

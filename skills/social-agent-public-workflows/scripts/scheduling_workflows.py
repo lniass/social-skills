@@ -26,6 +26,10 @@ import social_agent_api as api  # noqa: E402
 PROJECT_REFERENCE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
 IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9_.:-]{8,160}$")
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+PUBLISH_NOW = "now"
+#: A new booking before anything was sent to the provider. The hosted database
+#: stores it as accepted.
+NEW_BOOKING_STATES = ("pending", "accepted")
 
 
 def _uuid(value: str, *, field: str) -> str:
@@ -35,18 +39,23 @@ def _uuid(value: str, *, field: str) -> str:
         raise api.SocialAgentAPIError(f"{field} must be a UUID") from exc
 
 
-def _future_time(value: str, *, now: datetime | None = None) -> datetime:
+def _future_time(value: str, *, now: datetime | None = None) -> datetime | None:
+    """The requested time, or None for `now`, which the server turns into a time."""
+    if value.strip().lower() == PUBLISH_NOW:
+        return None
     try:
         parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError as exc:
         raise api.SocialAgentAPIError(
-            "--publish-at must be an ISO-8601 datetime with a timezone offset"
+            "--publish-at must be now or an ISO-8601 datetime with a timezone offset"
         ) from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise api.SocialAgentAPIError("--publish-at must include a timezone offset")
     current = now or datetime.now(UTC)
     if parsed.astimezone(UTC) <= current.astimezone(UTC):
-        raise api.SocialAgentAPIError("--publish-at must be in the future")
+        raise api.SocialAgentAPIError(
+            "--publish-at must be in the future; pass now to post right away"
+        )
     return parsed
 
 
@@ -91,7 +100,11 @@ def _schedule_one(
                     {
                         "content_version_id": version_id,
                         "content_hash": content_hash,
-                        "planned_publish_at": requested_time.isoformat(),
+                        "planned_publish_at": (
+                            PUBLISH_NOW
+                            if requested_time is None
+                            else requested_time.isoformat()
+                        ),
                     }
                 ],
             },
@@ -133,7 +146,10 @@ def _schedule_one(
         or binding.get("destination_id") != selected_destination_id
         or binding_time is None
         or binding_time.tzinfo is None
-        or binding_time.astimezone(UTC) != requested_time.astimezone(UTC)
+        or (
+            requested_time is not None
+            and binding_time.astimezone(UTC) != requested_time.astimezone(UTC)
+        )
     ):
         raise api.SocialAgentAPIError(
             "Social Agent API returned mismatched scheduling request evidence"
@@ -166,8 +182,8 @@ def _schedule_one(
         or publication.get("content_hash") != content_hash
         or publication.get("destination_id") != selected_destination_id
         or accepted_time.tzinfo is None
-        or accepted_time.astimezone(UTC) != requested_time.astimezone(UTC)
-        or publication.get("state") != "pending"
+        or accepted_time.astimezone(UTC) != binding_time.astimezone(UTC)
+        or publication.get("state") not in NEW_BOOKING_STATES
         or publication.get("external_schedule_ref") is not None
     ):
         raise api.SocialAgentAPIError(
@@ -178,7 +194,7 @@ def _schedule_one(
         raise api.SocialAgentAPIError(
             "Social Agent API omitted the publication intent identifier"
         )
-    return {
+    recorded = {
         "status": "intent_recorded",
         "publication_id": publication_id,
         "content_version_id": version_id,
@@ -191,6 +207,11 @@ def _schedule_one(
             "Do not report this post as externally scheduled or published yet."
         ),
     }
+    if isinstance(result.get("user_message"), str):
+        # The server wrote what the user should hear, so its next_action goes with it.
+        recorded["user_message"] = result["user_message"]
+        recorded["next_action"] = result.get("next_action")
+    return recorded
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -215,7 +236,11 @@ def build_parser() -> argparse.ArgumentParser:
     schedule.add_argument("--content-version-id", required=True)
     schedule.add_argument("--content-hash", required=True)
     schedule.add_argument("--destination-id", required=True)
-    schedule.add_argument("--publish-at", required=True)
+    schedule.add_argument(
+        "--publish-at",
+        required=True,
+        help="future time with a timezone offset, or now to post right away",
+    )
     schedule.add_argument("--idempotency-key", required=True)
     schedule.add_argument("--confirm-user-schedule", action="store_true")
     return parser

@@ -33,7 +33,7 @@ if str(SCRIPT_DIRECTORY) not in sys.path:
 import skill_updater as _skill_updater  # noqa: E402
 
 API_VERSION = "2026-07-01"
-SKILL_VERSION = "0.6.36"
+SKILL_VERSION = "0.6.37"
 DEFAULT_API_BASE_URL = "https://social-agent-api.voicevine.ai"
 DEFAULT_TIMEOUT_SECONDS = 30.0
 MAX_TIMEOUT_SECONDS = 120.0
@@ -70,29 +70,6 @@ SENSITIVE_FIELD_PARTS = (
     "authorization_code",
     "callback_url",
     "redirect_url",
-)
-JOB_TYPES = (
-    "setup_project",
-    "update_project_context",
-    "get_next_question",
-    "answer_question",
-    "get_next_update_question",
-    "answer_update_question",
-    "configure_recurrence",
-    "get_recurrence",
-    "create_posts",
-    "create_assets",
-    "list_posts",
-    "list_schedule",
-    "list_notifications",
-    "get_notification_review",
-    "approve_or_reject",
-    "regenerate_asset",
-    "modify_asset",
-    "modify_visual_asset",
-    "connect_destination",
-    "schedule_posts",
-    "check_status",
 )
 
 
@@ -685,13 +662,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     job_contracts.add_argument(
         "--job-type",
-        choices=JOB_TYPES,
         help="one job type; omit for every published contract",
     )
     subparsers.add_parser("projects", help="list projects visible to the credential")
 
     create_job = subparsers.add_parser("create-job", help="submit a deterministic job packet")
-    create_job.add_argument("--job-type", choices=JOB_TYPES, required=True)
+    create_job.add_argument(
+        "--job-type",
+        required=True,
+        help="a job type that the server publishes; see job_contracts in capabilities",
+    )
     create_job.add_argument("--idempotency-key", required=True)
     create_job.add_argument(
         "--project-reference-id",

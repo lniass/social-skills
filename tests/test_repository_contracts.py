@@ -127,7 +127,7 @@ class RepositoryContractTests(unittest.TestCase):
             "approve all images",
             "A caption decision never approves an image.",
             "Flow: retrieve and display rendered image previews",
-            "submit an allowlisted `list_posts` job",
+            "submit a `list_posts` job",
             "MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg",
             "Never reuse a fixed or previously-used filename for a different asset ID",
             "an actual visible image attachment",
@@ -289,27 +289,11 @@ class RepositoryContractTests(unittest.TestCase):
         skill = SKILL_PATH.read_text(encoding="utf-8")
         self.assertIn("Never connect to or expose the Supabase developer MCP", skill)
         self.assertIn("Do not use arbitrary HTTP, shell, database, bootstrap, operator, or admin tools", skill)
-        self.assertIn("The fixed controlled product job allowlist is", skill)
+        # The server publishes the job types. A copy here goes stale and hides new ones.
+        self.assertIn("The server owns the list of job types", skill)
         helper_source = AUTH_HELPER_PATH.read_text(encoding="utf-8")
-        for job_type in (
-            "setup_project",
-            "update_project_context",
-            "get_next_question",
-            "answer_question",
-            "get_next_update_question",
-            "answer_update_question",
-            "configure_recurrence",
-            "get_recurrence",
-            "create_posts",
-            "create_assets",
-            "approve_or_reject",
-            "connect_destination",
-            "schedule_posts",
-            "check_status",
-        ):
-            with self.subTest(job_type=job_type):
-                self.assertIn(job_type, skill)
-                self.assertIn(f'\"{job_type}\"', helper_source)
+        self.assertNotIn("JOB_TYPES", helper_source)
+        self.assertNotIn('"setup_project"', helper_source)
 
     def test_guest_helper_boundary_is_documented_without_claim_or_question_copy(self) -> None:
         skill = SKILL_PATH.read_text(encoding="utf-8")

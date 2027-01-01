@@ -8,7 +8,7 @@ Use this for a project field that the questionnaire itself owns (e.g. positionin
 
 1. Read the current hosted update step.
 2. Ask only the server-returned update question.
-3. Submit the user's answer through the allowlisted hosted update operation.
+3. Submit the user's answer through the hosted update operation.
 4. Continue until hosted state confirms completion.
 5. Summarize only server-confirmed changes.
 

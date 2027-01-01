@@ -1,7 +1,7 @@
 ---
 name: social-agent-public-workflows
 description: Write, review, approve, and schedule Facebook posts for a business through the hosted Social Agent service. Use this whenever someone asks for a social media post or caption, wants to see posts already prepared for them, wants to approve or schedule one, wants to connect their Facebook Page, or wants recurring posting set up. Post copy comes from the hosted service and is never written locally. Covers first-time setup through secure Handled verification as well as returning users who already have a project.
-version: 0.6.36
+version: 0.6.37
 author: SimpleTechX / VoiceVine
 
 license: MIT
@@ -248,35 +248,11 @@ After server-confirmed Handled verification, or from an already-authenticated wo
 
 - capabilities
 - project listing and hosted project context
-- allowlisted job creation
+- creation of the job types that the server publishes
 - job-status reads
 - server-owned verification status and claim confirmation
 
-The fixed controlled product job allowlist is:
-
-```text
-setup_project
-update_project_context
-get_next_question
-answer_question
-get_next_update_question
-answer_update_question
-configure_recurrence
-get_recurrence
-create_posts
-create_assets
-regenerate_asset
-modify_asset
-modify_visual_asset
-list_posts
-list_schedule
-list_notifications
-get_notification_review
-approve_or_reject
-connect_destination
-schedule_posts
-check_status
-```
+The server owns the list of job types. `capabilities` names them in `job_contracts.job_types`, and each contract says what its job does and how to call it. Use only those. When the user asks for something this skill does not describe, read that list and the contract that fits before you say it is not possible, then follow the `user_message` and `next_action` that come back.
 
 Never invoke credential issuance, user impersonation, raw SQL, arbitrary requests, secret access, operator bootstrap, workspace administration, or unrestricted execution. Never paste a guest resume token or verification polling credential into a tool argument, URL, prompt, log, or conversation.
 
@@ -298,7 +274,7 @@ Use this only after secure authenticated continuation is available and the hoste
 
 Use when the user asks whether anything is pending or whether posts are waiting, at the start of a session for a project with active recurrence, or when a turn starts from a notification reference (an event id handed to you by Handled). Handled's push, email, and in-app inbox are the durable channels; this flow is the pull side for exactly this conversation.
 
-1. Submit an allowlisted `list_notifications` job for the confirmed project reference. When the turn started from a notification reference, skip straight to step 2 for that id.
+1. Submit a `list_notifications` job for the confirmed project reference. When the turn started from a notification reference, skip straight to step 2 for that id.
 2. For each event, submit `get_notification_review` with only its `notification_id` before saying anything about it, and follow the returned `next_action`. A review event returns an exact post: if the result says the revision is no longer current, do not present it; call `list_schedule` or `list_posts` for the exact project instead, then follow the mandatory approval presentation flow before recording any decision.
 3. A `proactive_nudge` event is a suggestion, not a review and not content. Phrase it in your own words from its `reason_code` and `facts`, as one short message, and ask. Queue no job of any kind until the user explicitly agrees in a later message. A declined or unanswered nudge needs nothing further.
 4. If `list_notifications` returns nothing, say so plainly. Do not imply older, already-handled notifications are still open.
@@ -307,7 +283,7 @@ Use when the user asks whether anything is pending or whether posts are waiting,
 
 **Controlled-pilot source only until authenticated post-onboarding continuation is released.** Use `scripts/scheduling_workflows.py schedule-one` only when the runtime was explicitly provisioned with a workspace-scoped Social Agent credential and the hosted service returns one exact approved content-version ID/hash and one explicitly selected verified Social Connect destination ID. It is not a guest-helper fallback.
 
-1. Confirm the exact post version, destination display name, and timezone-aware future time with the user.
+1. Confirm the exact post version, destination display name, and timezone-aware future time with the user. To post right away, pass `now` as the time, never a time you worked out.
 2. Run `schedule-one` with the unchanged server-returned identifiers and hash, a stable idempotency key, and `--confirm-user-schedule`.
 3. Treat `intent_recorded` only as local control-plane acceptance. Do not say externally scheduled or published.
 4. Wait for future server-confirmed submission and reconciliation states. Never call Social Connect/Postiz directly and never blindly resubmit an ambiguous provider operation.
@@ -315,11 +291,17 @@ Use when the user asks whether anything is pending or whether posts are waiting,
 
 Text-only posts may proceed when the approved post version does not require media. When media is requested or required, use the project’s approved reference-first asset profile and schedule only the exact approved rendered rendition. Never schedule simulated visual specifications or placeholders.
 
+## Flow: move, post now, or cancel a booked post
+
+1. Read `booked_posts` with a `list_schedule` job. If more than one booked post fits the user's words, such as "my last post", show the text and time of each, ask which one, and send nothing else before the answer.
+2. Send `update_publication` with the new time, or `now` to post right away, or send `cancel_publication`. The first call changes nothing and returns the exact post. Follow its `next_action`; one yes covers one post.
+3. Never book a booked post again with `schedule_posts`. An approved post that is not in `booked_posts` has no booking to change: use the one-time scheduling flow, with `now` to post right away.
+
 ## Flow: retrieve and display rendered image previews
 
 Use this flow after captions have been displayed and before any image approval. The API and database remain the source of truth for the review batch and immutable asset binding.
 
-1. Read the `list_posts` contract before first use, then submit an allowlisted `list_posts` job for the confirmed project reference and read its completed job status.
+1. Read the `list_posts` contract before first use, then submit a `list_posts` job for the confirmed project reference and read its completed job status.
 2. Use only a returned asset with `rendered_media` set to `true`, the caption-associated immutable asset ID, and a non-empty preview reference. Never derive a storage path or make an arbitrary authenticated request.
 3. Retrieve the exact immutable rendered image with the bundled helper. In **Handled**, an image request means the user must receive an actual visible image attachment. Never say or imply that images cannot be directly displayed, that the chat is text-only, that the agent is headless, or that the user must open a link. Download the authorized rendition to a filename unique to that asset ID, `/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` (e.g. `/tmp/handled-image-5cce8217.jpg`), then put `MEDIA:/tmp/handled-image-<first-8-chars-of-asset-id>.jpg` on its own line in the final assistant response. Never reuse a fixed or previously-used filename for a different asset ID — a stale local file at a reused path can be what gets displayed instead of the image just downloaded. This exact marker is Handled's native image-attachment format and is removed from visible text before Handled renders the embedded image card. Keep the filename out of the visible text.
 
@@ -469,7 +451,7 @@ Fields the contract does not list are refused, not ignored. If you believe somet
 
 **A configured `SOCIAL_AGENT_API_KEY` or `SOCIAL_AGENT_API_KEY_FILE` is the provisioning signal.** Per Mandatory ordering and connection boundary above, `python3 scripts/social_agent_api.py projects` is the literal first command of every fresh session — never something reasoned about, and never only run once a post or job workflow is already underway. When it succeeds, this runtime is an explicitly provisioned controlled pilot or a signed-in return visit, and that workspace credential is the way in. Do not run guest onboarding and do not start a sign-in: the workspace already exists, and onboarding it again creates a second empty one whose posts the user will never see. List the projects first, present them per Presenting connected projects, and work in the one that is there. Only its exact `Not signed in` failure, for a user who has not said they used this before, means guest onboarding or sign-in is the normal next step — never a missing credential assumed without running the command.
 
-`scripts/social_agent_api.py` is available after either a configured workspace credential or successful private `signin.py` session. It may use only the fixed-origin authenticated transport and the published allowlist. `scripts/scheduling_workflows.py` remains controlled-pilot only and may use only the authenticated fixed-origin transport in `social_agent_api.py`; it must never call Social Connect/Postiz directly. Neither helper is a fallback for failed or unavailable Handled verification. Never ask for or print the credential. Never call operator bootstrap. If neither a controlled-pilot credential nor private sign-in state is available, stop rather than inventing identifiers or credentials.
+`scripts/social_agent_api.py` is available after either a configured workspace credential or successful private `signin.py` session. It may use only the fixed-origin authenticated transport and the job types that the server publishes. `scripts/scheduling_workflows.py` remains controlled-pilot only and may use only the authenticated fixed-origin transport in `social_agent_api.py`; it must never call Social Connect/Postiz directly. Neither helper is a fallback for failed or unavailable Handled verification. Never ask for or print the credential. Never call operator bootstrap. If neither a controlled-pilot credential nor private sign-in state is available, stop rather than inventing identifiers or credentials.
 
 The controlled-pilot one-time intent command is:
 
@@ -479,7 +461,7 @@ python3 scripts/scheduling_workflows.py schedule-one \
   --content-version-id '<server-returned-content-version-uuid>' \
   --content-hash '<server-returned-lowercase-sha256>' \
   --destination-id '<server-returned-destination-uuid>' \
-  --publish-at '<confirmed-offset-aware-future-time>' \
+  --publish-at '<confirmed-offset-aware-future-time, or now>' \
   --idempotency-key '<stable-operation-key>' \
   --confirm-user-schedule
 ```
